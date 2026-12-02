@@ -6,7 +6,7 @@ secondary. Complements Canvas and Google Calendar; it never submits or
 completes academic work for the student.
 
 **Live frontend:** https://duedash.amplify.app (AWS Amplify)
-**Live API:** AWS API Gateway + Lambda (URL set at deploy; see api/README.md)
+**Live API:** https://dyzvj0l16d.execute-api.us-east-2.amazonaws.com (API Gateway + Lambda, us-east-2)
 
 ## Architecture
 
@@ -69,6 +69,7 @@ project (`01_schema.sql` drops tables — never run it on a project with data):
 2. `db/02_seed.sql` — fictional seed data
 3. `db/03_rls.sql` — RLS + service-role permissions
 4. `db/04_level3.sql` — additive: auth mapping, date-only dues, exceptions
+5. `db/05_view_due_date_only.sql` — expose `due_date_only` via the view
 
 Run both halves locally:
 
@@ -79,20 +80,24 @@ cd client && npm run dev    :: UI on http://localhost:5173
 
 ## Demo access
 
-Sign in with a preconfigured fictional student account (e.g.
-`jordan.lee@example.edu`). Two demo accounts exist for isolation testing
-(Jordan Lee / Maya Rodriguez). **Demo passwords are shared privately with the
-instructor — they are not in this repository.** Public signup is not part of
-the demo.
+Sign in at https://duedash.amplify.app with a preconfigured fictional student
+account (e.g. `jordan.lee@example.edu`). Two demo accounts exist for isolation
+testing (Jordan Lee / Maya Rodriguez). **Demo passwords are shared privately
+with the instructor — they are not in this repository.** Public signup is not
+part of the demo. Locally, the same accounts work against
+`http://127.0.0.1:3001` once `api/.env` is configured.
 
 ## Deployment
 
-- **Frontend:** AWS Amplify, auto-builds on push to the connected branch.
-  SPA rewrite rule to `/index.html` is required for nested routes.
+- **Frontend:** AWS Amplify, auto-builds on push to `feature/prototype-2`.
+  The app uses **hash routing** (`/#/assignments`), so deep links and
+  refreshes work on the plain static host with no SPA-rewrite rule needed.
+  Build env var `VITE_API_URL` points the bundle at the API.
 - **API:** `api/serverless.yml` deploys the same Express app to Lambda +
-  HTTP API via Serverless Framework. Env vars (`SUPABASE_URL`,
-  `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`, `ALLOWED_ORIGINS`) are
-  injected at deploy — never committed. Details: [api/README.md](api/README.md).
+  HTTP API via Serverless Framework (runtime `nodejs22.x`). Env vars
+  (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`,
+  `ALLOWED_ORIGINS`) are injected at deploy — never committed.
+  Details + CloudShell runbook: [api/README.md](api/README.md).
 
 ## Verification
 
@@ -118,3 +123,5 @@ Endpoint reference: [api/openapi.yaml](api/openapi.yaml).
 - **No public signup/recovery** — accounts are provisioned by an admin.
 - Service-role key bypasses RLS by design for the demo; per-user RLS policies
   are a post-demo hardening step.
+- **Hash URLs:** bare `/assignments`-style deep links (no `#`) 404 on the
+  static host — use the hash form the app generates (`/#/assignments`).
