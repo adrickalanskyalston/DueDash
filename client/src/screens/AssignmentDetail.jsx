@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useStore } from '../mock/store'
-import { displayState, fmtDateTime } from '../mock/data'
+import { displayState, fmtDateTime, fmtDue } from '../mock/data'
 import Nav from '../components/Nav'
 import StatusBadge from '../components/StatusBadge'
 
@@ -34,7 +34,7 @@ export default function AssignmentDetail() {
           <StatusBadge state={displayState(a)} />
         </div>
         <p className="muted">
-          {course?.course_name} ({course?.course_number}) · due {fmtDateTime(a.due_at)} ·
+          {course?.course_name} ({course?.course_number}) · due {fmtDue(a, data.student?.time_zone)} ·
           est. {a.estimated_minutes} min
         </p>
         {a.estimate_note && <p className="muted">Note: {a.estimate_note}</p>}

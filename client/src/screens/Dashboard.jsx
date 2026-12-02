@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useStore } from '../mock/store'
-import { displayState, fmtDate, todayStr, wasOverdue } from '../mock/data'
+import { displayState, fmtDue, todayStr, wasOverdue } from '../mock/data'
 import StatusBadge from '../components/StatusBadge'
 import Nav from '../components/Nav'
 
@@ -91,7 +91,7 @@ export default function Dashboard() {
         {overdue.map((a) => (
           <div className="row" key={a.assignment_id}>
             <span className="grow"><Link to={`/assignments/${a.assignment_id}`}>{a.title}</Link></span>
-            <span className="muted">due {fmtDate(a.due_at)}</span>
+            <span className="muted">due {fmtDue(a, data.student?.time_zone)}</span>
             <StatusBadge state="Overdue" />
           </div>
         ))}
@@ -102,7 +102,7 @@ export default function Dashboard() {
         {upcoming.map((a) => (
           <div className="row" key={a.assignment_id}>
             <span className="grow"><Link to={`/assignments/${a.assignment_id}`}>{a.title}</Link></span>
-            <span className="muted">due {fmtDate(a.due_at)}</span>
+            <span className="muted">due {fmtDue(a, data.student?.time_zone)}</span>
             <StatusBadge state={displayState(a)} />
           </div>
         ))}

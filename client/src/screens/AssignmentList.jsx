@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useStore } from '../mock/store'
-import { displayState, fmtDate } from '../mock/data'
+import { displayState, fmtDue } from '../mock/data'
 import Nav from '../components/Nav'
 import StatusBadge from '../components/StatusBadge'
 
@@ -41,7 +41,7 @@ export default function AssignmentList() {
                 <Link to={`/assignments/${a.assignment_id}`}>{a.title}</Link>
               </span>
               <span className="muted">{course.course_number}</span>
-              <span className="muted">due {fmtDate(a.due_at)}</span>
+              <span className="muted">due {fmtDue(a, data.student?.time_zone)}</span>
               <StatusBadge state={displayState(a)} />
             </div>
           ))}

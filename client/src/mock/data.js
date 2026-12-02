@@ -22,11 +22,18 @@ export function displayState(a) {
 export const wasOverdue = (a) =>
   a.progress_state === 'completed' && new Date(a.due_at) < new Date()
 
-export const fmtDateTime = (v) =>
-  new Date(v).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+export const fmtDateTime = (v, tz) =>
+  new Date(v).toLocaleString(undefined, { timeZone: tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
 
-export const fmtDate = (v) =>
-  new Date(v).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+export const fmtDate = (v, tz) =>
+  new Date(v).toLocaleDateString(undefined, { timeZone: tz, month: 'short', day: 'numeric' })
+
+// AT-04: a due_date_only assignment shows the DATE only — never a fabricated
+// hour. The server stores 23:59:59 in the student's time zone, so render in
+// the student's tz (the browser may be anywhere); timed dues too, for
+// consistent semantics.
+export const fmtDue = (a, tz) =>
+  a?.due_date_only ? fmtDate(a?.due_at, tz) : fmtDateTime(a?.due_at, tz)
 
 export const fmtDay = (dateStr) =>
   new Date((dateStr ?? '').slice(0, 10) + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
