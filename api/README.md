@@ -17,19 +17,50 @@ via `serverless.yml` (same Express app — see `src/lambda.js`).
   and linked to the seeded students by email/`auth_user_id`. Passwords are
   shared privately — never committed.
 
-## Deploy to Lambda + API Gateway (one-time)
+## Deploy to Lambda + API Gateway (CloudShell runbook)
 
-```bat
-cd api
-npm install -D serverless serverless-http
-aws configure                          :: IAM creds with Lambda+API GW+IAM rights
-set SUPABASE_URL=... & set SUPABASE_SERVICE_ROLE_KEY=... & set SUPABASE_ANON_KEY=...
+Ready-to-paste runbook — branch `feature/prototype-2`, Amplify app `duedash`.
+CloudShell credentials are pre-attached; no local AWS CLI needed.
+
+**1. Region:** AWS Console → Amplify → `duedash` app → note `region=…` in the
+URL bar. Open **CloudShell** in that same region.
+
+**2. Deploy:**
+
+```bash
+git clone -b feature/prototype-2 https://github.com/adrickalanskyalston/DueDash.git
+cd DueDash/api && npm install
+export AWS_REGION="<region from step 1>"
+export SUPABASE_URL="https://ukrepjoommvfvldnykce.supabase.co"
+export SUPABASE_SERVICE_ROLE_KEY="<copy verbatim from local api/.env>"
+export SUPABASE_ANON_KEY="<copy verbatim from local api/.env>"
+export AMPLIFY_ORIGIN="https://duedash.amplify.app"
 npx serverless deploy --stage prod
 ```
 
-Output `endpoint: https://<id>.execute-api.<region>.amazonaws.com` is the API
-base URL. Put it in the Amplify branch env var `VITE_API_URL` and redeploy the
-frontend; also set Amplify's SPA rewrite to `/index.html` for nested routes.
+Deploy output ends with `endpoint: https://<id>.execute-api.<region>.amazonaws.com`.
+
+**3. Wire Amplify (same CloudShell):**
+
+```bash
+APP_ID=$(aws amplify list-apps --region $AWS_REGION \
+  --query "apps[?name=='duedash'].appId" --output text)
+aws amplify get-app --app-id $APP_ID --region $AWS_REGION \
+  --query 'app.environmentVariables'   # --environment-variables REPLACES the
+                                        # whole map — merge any existing vars
+aws amplify update-app --app-id $APP_ID --region $AWS_REGION \
+  --environment-variables "VITE_API_URL=<endpoint from step 2>"
+aws amplify update-app --app-id $APP_ID --region $AWS_REGION --custom-rules \
+  '[{"source":"</^[^.]+$|\\.(?!(css|gif|ico|jpg|jpeg|js|png|txt|svg|woff|ttf|json)$)([^.]+$)/>","target":"/index.html","status":"200"}]'
+aws amplify start-job --app-id $APP_ID --branch-name feature/prototype-2 \
+  --job-type RELEASE --region $AWS_REGION
+```
+
+If `start-job` reports the branch missing, run `aws amplify list-branches
+--app-id $APP_ID --region $AWS_REGION` and use the exact name shown.
+
+**4. Verify:** `curl <endpoint>/health` → `{"status":"ok"}`; then the
+authenticated smoke test with `BASE_URL=<endpoint>`.
 
 ## Local setup (Windows)
 
@@ -61,6 +92,7 @@ Run **in order** on a clean Supabase project (SQL Editor → New query → paste
 4. `db/04_level3.sql` — **additive** Level 3 changes (auth_user_id,
    due_date_only, commitment_exceptions). Safe on the seeded project;
    never re-run `01_schema.sql` on it.
+5. `db/05_view_due_date_only.sql` — expose `due_date_only` through the view.
 
 Verify with `db/README.md`'s row-count + rejection queries, then:
 
@@ -109,9 +141,10 @@ Real delivery timing/channel stays open (see `docs/OPEN_QUESTIONS.md`).
 With the API running and the DB seeded:
 
 ```bat
-:: Git Bash
-BASE_URL=http://localhost:3001 bash tests/smoke.sh
+:: Git Bash — local or the deployed Gateway URL
+BASE_URL=http://localhost:3001 SMOKE_EMAIL=<student email> SMOKE_PASSWORD=<password> bash tests/smoke.sh
 ```
 
-Exercises 3+ GETs, a valid write (201), and invalid-input 4xxs; exits nonzero
-on any failure. Needs no Supabase keys — it only calls Express.
+Exercises unauthenticated rejection, bad/valid login, all authenticated reads,
+a valid write (201), and invalid-input 4xxs; exits nonzero on any failure.
+Needs no Supabase keys — it only calls Express.
