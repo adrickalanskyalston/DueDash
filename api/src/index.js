@@ -108,6 +108,22 @@ async function planItemOwner(planItemId) {
   return data ? { row: data, student_id: data.weekly_plans.student_id } : null
 }
 
+// -------------------------------------------------- migration capability --
+// db/04_level3.sql is additive; until it runs the API degrades gracefully —
+// Prototype-2 features keep working, new features answer 503 migration_pending.
+let migCap = null, migCapAt = 0
+async function hasLevel3() {
+  if (migCap === null || Date.now() - migCapAt > 30000) {
+    const { error } = await supabase
+      .from('commitment_exceptions').select('exception_id').limit(1)
+    migCap = !error   // PGRST205 = table missing pre-migration
+    migCapAt = Date.now()
+  }
+  return migCap
+}
+const pendingMigration = (res) =>
+  res.status(503).json({ error: 'migration_pending — run db/04_level3.sql in the Supabase SQL Editor' })
+
 const PROGRESS_STATES = ['not_started', 'in_progress', 'completed']
 
 function validateAssignmentFields(body, { partial = false } = {}) {
@@ -144,9 +160,16 @@ app.post('/api/auth/login', requireDb, async (req, res) => {
   const { data, error } = await authClient.auth.signInWithPassword({ email, password })
   if (error) return res.status(401).json({ error: 'invalid email or password' })
   const { user, session } = data
-  const { data: student } = await supabase
+  let { data: student, error: linkErr } = await supabase
     .from('students').select('student_id, display_name, email, time_zone')
     .or(`auth_user_id.eq.${user.id},email.eq.${user.email}`).maybeSingle()
+  if (linkErr) {
+    // auth_user_id column not yet added (04_level3.sql pending) — email fallback
+    const r = await supabase
+      .from('students').select('student_id, display_name, email, time_zone')
+      .eq('email', user.email).maybeSingle()
+    student = r.data
+  }
   if (!student) {
     return res.status(403).json({ error: 'account has no linked student record' })
   }
@@ -210,6 +233,7 @@ app.get('/api/courses', requireDb, requireAuth, async (req, res) => {
 app.post('/api/courses', requireDb, requireAuth, async (req, res) => {
   const { course_name, course_number, semester, instructor_name, instructor_email, office_hours } = req.body ?? {}
   if (!course_name?.trim()) return badReq(res, 'course_name is required')
+  if (!course_number?.trim()) return badReq(res, 'course_number is required')
   const { data, error } = await supabase
     .from('courses')
     .insert({
@@ -271,6 +295,7 @@ app.post('/api/assignments', requireDb, requireAuth, async (req, res) => {
   if (!course) return res.status(403).json({ error: 'course_id does not belong to this student' })
 
   const dateOnly = Boolean(req.body.due_date_only)
+  if (dateOnly && !(await hasLevel3())) return pendingMigration(res)
   const dueAt = dateOnly
     ? endOfDayUtc(req.body.due_at, studentTz(req))
     : new Date(req.body.due_at)
@@ -282,7 +307,7 @@ app.post('/api/assignments', requireDb, requireAuth, async (req, res) => {
       course_id: req.body.course_id,
       title: req.body.title.trim(),
       due_at: dueAt.toISOString(),
-      due_date_only: dateOnly,
+      ...(await hasLevel3() ? { due_date_only: dateOnly } : {}),
       estimated_minutes: Number(req.body.estimated_minutes),
       estimate_note: req.body.estimate_note?.trim() || null,
       progress_state: 'not_started',
@@ -300,12 +325,13 @@ app.patch('/api/assignments/:id', requireDb, requireAuth, async (req, res) => {
   const errors = validateAssignmentFields(req.body, { partial: true })
   if (errors.length) return badReq(res, errors.join('; '))
 
+  const level3 = await hasLevel3()
+  if ('due_date_only' in req.body && !level3) return pendingMigration(res)
   const allowed = ['title', 'estimated_minutes', 'estimate_note', 'progress_state', 'due_date_only']
   const patch = {}
   for (const k of allowed) if (k in req.body) patch[k] = req.body[k]
   if ('due_at' in req.body) {
-    const dateOnly = 'due_date_only' in req.body ? Boolean(req.body.due_date_only)
-      : Boolean(req.body.due_date_only)
+    const dateOnly = Boolean(req.body.due_date_only)
     patch.due_at = (dateOnly
       ? endOfDayUtc(req.body.due_at, studentTz(req))
       : new Date(req.body.due_at))?.toISOString()
@@ -519,8 +545,10 @@ app.delete('/api/plan-items/:id', requireDb, requireAuth, async (req, res) => {
 
 // ------------------------------------------------------------ commitments --
 app.get('/api/commitments', requireDb, requireAuth, async (req, res) => {
+  const withExceptions = await hasLevel3()
   const { data, error } = await supabase
-    .from('commitments').select('*, commitment_exceptions(*)')
+    .from('commitments')
+    .select(withExceptions ? '*, commitment_exceptions(*)' : '*')
     .eq('student_id', req.sid).order('starts_at')
   if (error) return upstream(res, error)
   res.json(data)
@@ -581,6 +609,7 @@ app.delete('/api/commitments/:id', requireDb, requireAuth, async (req, res) => {
 // ONE date of a recurring series — 'cancelled' removes that occurrence,
 // 'modified' overrides title/times. Other occurrences are untouched.
 app.post('/api/commitments/:id/occurrence', requireDb, requireAuth, async (req, res) => {
+  if (!(await hasLevel3())) return pendingMigration(res)
   const { data: c } = await supabase
     .from('commitments').select('commitment_id').eq('commitment_id', req.params.id).eq('student_id', req.sid).maybeSingle()
   if (!c) return res.status(404).json({ error: 'commitment not found for this student' })
@@ -615,6 +644,7 @@ app.post('/api/commitments/:id/occurrence', requireDb, requireAuth, async (req, 
 
 // Remove a previously recorded occurrence exception (undo).
 app.delete('/api/commitments/:id/occurrence', requireDb, requireAuth, async (req, res) => {
+  if (!(await hasLevel3())) return pendingMigration(res)
   const { data: c } = await supabase
     .from('commitments').select('commitment_id').eq('commitment_id', req.params.id).eq('student_id', req.sid).maybeSingle()
   if (!c) return res.status(404).json({ error: 'commitment not found for this student' })
