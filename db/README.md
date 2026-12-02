@@ -8,12 +8,14 @@ Source: **Level 2 Specification** §3.3–§3.5 (supersedes the Level 1
 | `01_schema.sql` | Tables, keys, checks, ownership triggers, derived-Overdue view | 1st |
 | `02_seed.sql` | Fictional seed data in dependency order | 2nd |
 | `03_rls.sql` | RLS on all 8 tables; service-role-only access incl. the view | 3rd |
+| `04_level3.sql` | Additive Level 3: `auth_user_id`, `due_date_only`, `commitment_exceptions`, alert dedupe index | 4th |
+| `05_view_due_date_only.sql` | Add `due_date_only` to `assignment_display` | 5th |
 
-Run all three in the Supabase **SQL Editor** on a clean test project, in
+Run all five in the Supabase **SQL Editor** on a clean test project, in
 order. ⚠️ `01_schema.sql` **drops** existing DueDash tables — use a
 designated empty test project; never run it against a project with data
-you want to keep. `03_rls.sql` is idempotent and safe to re-run on an
-already-seeded project.
+you want to keep. `03`, `04`, and `05` are additive/idempotent and safe
+to run (or re-run) on an already-seeded project.
 
 Posture after `03_rls.sql`: RLS on all eight tables; `service_role` (the
 Express API key) has full access via `service_role_all` policies;

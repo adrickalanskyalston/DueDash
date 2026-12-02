@@ -32,6 +32,13 @@ functions:
 
 plugins: []
 
+package:
+  patterns:
+    - '!.env'            # never ship local secrets in the deployment artifact
+    - '!.env.*'          #   (SUPABASE_* are injected via provider.environment)
+    - '!.serverless/**'
+    - '!tests/**'
+
 # Deploy (one time):
 #   npm install -D serverless serverless-http
 #   set AWS creds: aws configure   (or AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY)

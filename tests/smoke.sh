@@ -68,14 +68,14 @@ else
   check "bad commitment time" 400 POST /api/commitments \
     '{"kind":"work","title":"x","starts_at":"2030-01-02T10:00:00Z","ends_at":"2030-01-02T09:00:00Z"}'
   check "bad occurrence"      400 POST "/api/commitments/00000000-0000-4000-8000-000000000041/occurrence" \
-    '{"exception_date":"bad","kind":"cancelled"}' 503
+    '{"exception_date":"bad","kind":"cancelled"}'
 
   # --- valid writes (201) ---
   COURSE_ID=$(curl -s "$BASE_URL/api/courses" -H "Authorization: Bearer $TOKEN" \
     | grep -oE '"course_id":"[^"]+"' | head -1 | cut -d'"' -f4)
   if [ -n "$COURSE_ID" ]; then
     check "create assignment" 201 POST /api/assignments \
-      "{\"title\":\"smoke-test item\",\"course_id\":\"$COURSE_ID\",\"due_at\":\"2030-01-01\",\"due_date_only\":true,\"estimated_minutes\":15}" 503
+      "{\"title\":\"smoke-test item\",\"course_id\":\"$COURSE_ID\",\"due_at\":\"2030-01-01\",\"due_date_only\":true,\"estimated_minutes\":15}"
   else
     echo "SKIP  create assignment (no course_id — is the DB seeded?)"; fail=$((fail+1))
   fi
