@@ -1,5 +1,6 @@
-import { Route, Routes } from 'react-router-dom'
-import { StoreProvider } from './mock/store'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { StoreProvider, useStore } from './mock/store'
+import Login from './screens/Login'
 import Dashboard from './screens/Dashboard'
 import AssignmentList from './screens/AssignmentList'
 import Courses from './screens/Courses'
@@ -11,24 +12,33 @@ import AssignmentDetail from './screens/AssignmentDetail'
 import DailyChecklist from './screens/DailyChecklist'
 import SubtaskSuggestions from './screens/SubtaskSuggestions'
 
-// Prototype 2 mock frontend. Sign-In is conditional on the site map and is
-// skipped — auth is unconfirmed; the demo starts on Dashboard.
+// BR-12/US-20: every student page requires a valid session — the app starts
+// on /login and bounces unauthenticated visitors there.
+function Protected({ children }) {
+  const { session, loading } = useStore()
+  const location = useLocation()
+  if (loading) return <main><p className="muted">Loading…</p></main>
+  if (!session) return <Navigate to="/login" replace state={{ from: location }} />
+  return children
+}
+
 export default function App() {
   return (
     <StoreProvider>
       <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/assignments" element={<AssignmentList />} />
-        <Route path="/assignments/new" element={<AssignmentForm />} />
-        <Route path="/assignments/:id" element={<AssignmentDetail />} />
-        <Route path="/assignments/:id/edit" element={<AssignmentForm />} />
-        <Route path="/assignments/:id/suggestions" element={<SubtaskSuggestions />} />
-        <Route path="/courses" element={<Courses />} />
-        <Route path="/plan" element={<WeeklyPlan />} />
-        <Route path="/plan/checklist" element={<DailyChecklist />} />
-        <Route path="/commitments" element={<Commitments />} />
-        <Route path="/reminders" element={<Reminders />} />
-        <Route path="*" element={<Dashboard />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/" element={<Protected><Dashboard /></Protected>} />
+        <Route path="/assignments" element={<Protected><AssignmentList /></Protected>} />
+        <Route path="/assignments/new" element={<Protected><AssignmentForm /></Protected>} />
+        <Route path="/assignments/:id" element={<Protected><AssignmentDetail /></Protected>} />
+        <Route path="/assignments/:id/edit" element={<Protected><AssignmentForm /></Protected>} />
+        <Route path="/assignments/:id/suggestions" element={<Protected><SubtaskSuggestions /></Protected>} />
+        <Route path="/courses" element={<Protected><Courses /></Protected>} />
+        <Route path="/plan" element={<Protected><WeeklyPlan /></Protected>} />
+        <Route path="/plan/checklist" element={<Protected><DailyChecklist /></Protected>} />
+        <Route path="/commitments" element={<Protected><Commitments /></Protected>} />
+        <Route path="/reminders" element={<Protected><Reminders /></Protected>} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </StoreProvider>
   )

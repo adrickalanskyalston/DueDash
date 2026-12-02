@@ -1,16 +1,36 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useStore } from '../mock/store'
-import BackToDashboard from '../components/BackToDashboard'
+import Nav from '../components/Nav'
 
-// US-04/US-13: reached only via "Request subtask suggestions" on the detail
-// screen. Suggestions are editable drafts — accept keeps them, decline drops.
-// Mechanism is template-based; no generation method is approved yet.
-const TEMPLATE = [
-  { title: 'Outline / gather materials', estimated_minutes: 20, due_at: '' },
-  { title: 'Complete first working draft', estimated_minutes: 60, due_at: '' },
-  { title: 'Review and revise', estimated_minutes: 30, due_at: '' },
-]
+// US-04/US-13 + Level 3 AT-10: reached only via "Request subtask suggestions"
+// on the detail screen. The student picks the assignment TYPE (transient UI
+// selection — spec §3.2 PROPOSED, no AI dependency) and gets an editable
+// draft; accept keeps the steps, decline drops them.
+const TEMPLATES = {
+  paper: [
+    { title: 'Pick topic and gather 3+ sources', estimated_minutes: 45 },
+    { title: 'Write outline and thesis', estimated_minutes: 40 },
+    { title: 'Draft body sections', estimated_minutes: 120 },
+    { title: 'Citations + revise final draft', estimated_minutes: 60 },
+  ],
+  exam: [
+    { title: 'List topics covered on the exam', estimated_minutes: 20 },
+    { title: 'Review notes and key readings', estimated_minutes: 90 },
+    { title: 'Work practice problems / past exams', estimated_minutes: 90 },
+    { title: 'Self-quiz weak areas before the exam', estimated_minutes: 45 },
+  ],
+  presentation: [
+    { title: 'Outline key points', estimated_minutes: 30 },
+    { title: 'Build slides / visuals', estimated_minutes: 60 },
+    { title: 'Rehearse and time the talk', estimated_minutes: 40 },
+  ],
+  general: [
+    { title: 'Outline / gather materials', estimated_minutes: 20 },
+    { title: 'Complete first working draft', estimated_minutes: 60 },
+    { title: 'Review and revise', estimated_minutes: 30 },
+  ],
+}
 
 export default function SubtaskSuggestions() {
   const { id } = useParams()
@@ -18,11 +38,13 @@ export default function SubtaskSuggestions() {
   const { data, actions } = useStore()
 
   const a = data.assignments.find((x) => x.assignment_id === id)
-  const [steps, setSteps] = useState(TEMPLATE)
+  const [type, setType] = useState('general')
+  const [steps, setSteps] = useState(TEMPLATES.general)
   const [declined, setDeclined] = useState(false)
 
-  if (!a) return <main><BackToDashboard /><p>Assignment not found.</p></main>
+  if (!a) return <main><Nav /><p>Assignment not found.</p></main>
 
+  const pickType = (t) => { setType(t); setSteps(TEMPLATES[t].map((s) => ({ ...s }))) }
   const setStep = (i, patch) =>
     setSteps((s) => s.map((x, j) => (j === i ? { ...x, ...patch } : x)))
 
@@ -42,12 +64,23 @@ export default function SubtaskSuggestions() {
 
   return (
     <main>
-      <BackToDashboard />
+      <Nav />
       <h1>Subtask Suggestions</h1>
       <p className="muted">
-        Requested for “{a.title}”. Template-based drafts — edit titles,
-        estimates, and optional due dates, then accept or decline (US-14).
+        Requested for “{a.title}”. Pick an assignment type — templates differ
+        for papers, exams, presentations, and general work.
       </p>
+
+      <div className="card">
+        <div className="row">
+          <span>Type:</span>
+          {Object.keys(TEMPLATES).map((t) => (
+            <button key={t} className="small" disabled={t === type} onClick={() => pickType(t)}>
+              {t}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="card">
         {declined && <p className="muted">Declined — nothing was added.</p>}

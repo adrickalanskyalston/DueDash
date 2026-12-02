@@ -1,117 +1,120 @@
 # DueDash
 
-A private student planning app that helps college students **catch up on
-overdue coursework**. Built for MINS 350. Catching up is the primary goal;
-preventing future late work is secondary.
+A student planning app that helps college students **catch up on overdue
+coursework** — catching up is the primary goal; preventing future late work is
+secondary. Complements Canvas and Google Calendar; it never submits or
+completes academic work for the student.
 
-> **Status:** scaffold only — runnable skeleton, no features implemented yet.
-> See `docs/PRD.md` for requirements and `docs/TASKS.md` for the roadmap.
+**Live frontend:** https://duedash.amplify.app (AWS Amplify)
+**Live API:** AWS API Gateway + Lambda (URL set at deploy; see api/README.md)
 
-## Project layout
+## Architecture
+
+```
+Browser (React, Amplify) ──HTTPS──▶ Express API (Lambda/API Gateway or local)
+                                        │
+                                        ▼
+                                  Supabase Postgres
+                                  (service-role key, server-side only)
+```
+
+The browser calls **only** the API — never Supabase directly. Sign-in is real:
+Supabase Auth email/password verified by the API, which maps each auth user to
+exactly one Student and scopes every query to that student (BR-12/US-20).
+
+## Features (Level 3)
+
+- **Login** (required): email/password via Supabase Auth; invalid-credentials
+  error, session persistence across refresh, visible Sign out.
+- **Dashboard**: today's work, overdue emphasis, catch-up progress, important
+  missed-work reminders.
+- **Assignments** grouped by course (overdue prominent in-group); shared
+  Add/Edit form with required title + due **date** and optional exact time.
+- **Courses** with Add Course control and a separate Archived section.
+- **Weekly Plan** with List/Calendar toggle, per-day busy blocks (including
+  recurring commitments), manual add/edit/remove — no auto-booked study time.
+- **Daily Checklist** with a collapsible Completed section.
+- **Commitments** add/edit/delete plus "Edit this occurrence only" — cancel or
+  modify a single date of a recurring series without touching the rest.
+- **Reminders** for upcoming/overdue/missed work; missed items offer a
+  Reschedule action. Delivery channel remains TBD (in-app only).
+- **Subtask Suggestions** by assignment type (paper/exam/presentation/general),
+  editable before accept/decline. Completing every subtask never auto-completes
+  the parent — only the student's explicit action does (AT-08).
+
+## Repository layout
 
 ```
 client/               React + Vite frontend (JavaScript)
-api/                  Node.js + Express API (openapi.yaml, README)
-tests/                smoke.sh — cURL smoke test for the API
-db/                   Prototype 2 schema + seed SQL (Level 2 spec)
-supabase/migrations/  future database migrations
-supabase/seeds/       future seed data
+api/                  Express API + openapi.yaml + serverless.yml (Lambda)
+tests/                smoke.sh — authenticated cURL smoke test
+db/                   SQL: 01_schema → 02_seed → 03_rls → 04_level3 (additive)
 docs/                 PRD, task list, workspace rules, open questions
 ```
 
-## Prerequisites
+## Local setup (Windows)
 
-- [Node.js](https://nodejs.org/) 18 or newer (includes npm)
-- Git
+Prerequisites: Node.js 18+, Git, and a hosted Supabase project.
 
-No Supabase account or credentials are needed to run the scaffold.
-
-## Setup
-
-Clone the repo, then install dependencies in both packages:
-
-```bash
-git clone https://github.com/adrickalanskyalston/DueDash.git
-cd DueDash
-
-cd api && npm install
-cd ../client && npm install
+```bat
+cd client && npm install
+cd ..\api && npm install
+copy .env.example .env      :: fill SUPABASE_URL + keys
 ```
 
-### Optional: environment files
+Database scripts — run **in order** in the Supabase SQL Editor on a **clean**
+project (`01_schema.sql` drops tables — never run it on a project with data):
 
-The scaffold runs fine with defaults. To customize, copy the examples:
+1. `db/01_schema.sql` — tables, checks, triggers, derived-Overdue view
+2. `db/02_seed.sql` — fictional seed data
+3. `db/03_rls.sql` — RLS + service-role permissions
+4. `db/04_level3.sql` — additive: auth mapping, date-only dues, exceptions
 
-```bash
-cp api/.env.example api/.env        # e.g. change PORT
-cp client/.env.example client/.env  # e.g. point at a different API URL
+Run both halves locally:
+
+```bat
+cd api && npm run dev       :: API on http://127.0.0.1:3001
+cd client && npm run dev    :: UI on http://localhost:5173
 ```
 
-### Supabase (Prototype 2)
+## Demo access
 
-The API talks to **hosted Supabase** — no local database needed. To point it
-at a test project:
+Sign in with a preconfigured fictional student account (e.g.
+`jordan.lee@example.edu`). Two demo accounts exist for isolation testing
+(Jordan Lee / Maya Rodriguez). **Demo passwords are shared privately with the
+instructor — they are not in this repository.** Public signup is not part of
+the demo.
 
-1. Create a (disposable) project at <https://supabase.com>.
-2. In **SQL Editor**, run `db/01_schema.sql` then `db/02_seed.sql`.
-3. In **Project Settings → API Keys**, copy the Project URL and anon key into
-   `api/.env` (see `api/.env.example`).
+## Deployment
 
-Without these env vars the API still runs — the `/api/*` endpoints just
-return `503 supabase_not_configured`.
+- **Frontend:** AWS Amplify, auto-builds on push to the connected branch.
+  SPA rewrite rule to `/index.html` is required for nested routes.
+- **API:** `api/serverless.yml` deploys the same Express app to Lambda +
+  HTTP API via Serverless Framework. Env vars (`SUPABASE_URL`,
+  `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`, `ALLOWED_ORIGINS`) are
+  injected at deploy — never committed. Details: [api/README.md](api/README.md).
 
-The browser calls **only** Express — never Supabase directly. Requests are
-scoped to a server-controlled seeded demo student (auth undecided — see
-`api/README.md` for the localhost limitation). Endpoint reference:
-[api/openapi.yaml](api/openapi.yaml) · full setup: [api/README.md](api/README.md).
+## Verification
 
-Smoke test (API running, DB seeded): `BASE_URL=http://localhost:3001 bash tests/smoke.sh`
+```bat
+:: local
+cd client && npm run build && npm run lint
+cd api && npm start
 
-## Running locally
-
-Open **two terminals** from the repo root:
-
-```bash
-# Terminal 1 — API on http://localhost:3001
-cd api
-npm run dev
-
-# Terminal 2 — frontend on http://localhost:5173
-cd client
-npm run dev
+:: smoke test (works local or deployed; needs demo credentials)
+BASE_URL=http://localhost:3001 SMOKE_EMAIL=... SMOKE_PASSWORD=... bash tests/smoke.sh
 ```
 
-## Health check
+Endpoint reference: [api/openapi.yaml](api/openapi.yaml).
 
-With the API running, verify it responds:
+## Known limitations / prototype assumptions
 
-```bash
-curl http://localhost:3001/health
-# {"status":"ok","service":"duedash-api"}
-```
-
-Then open <http://localhost:5173> in a browser — the Dashboard shows live
-seeded data once Supabase is configured; otherwise an error banner explains
-what's missing.
-
-## Stack (Builder choices — not client-confirmed)
-
-| Layer    | Choice                        |
-| -------- | ----------------------------- |
-| Frontend | React + Vite, JavaScript      |
-| Backend  | Node.js + Express             |
-| Database | Supabase PostgreSQL (planned) |
-| Platform | Responsive web app            |
-
-## Documentation
-
-- [docs/PRD.md](docs/PRD.md) — product requirements from Specification #1,
-  including all 11 selected user stories and scope boundaries
-- [docs/TASKS.md](docs/TASKS.md) — phased development plan (T-01–T-32) with
-  dependencies and acceptance criteria
-- [docs/WORKSPACE_RULES.md](docs/WORKSPACE_RULES.md) — naming, branching,
-  commit, PR, and merge-validation conventions
-- [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) — unconfirmed decisions
-  blocking specific tasks
-- [supabase/README.md](supabase/README.md) — database layout and credential
-  policy
+- **Timezone:** date-only dues are stored as 23:59:59 in the student's
+  `time_zone`; display never fabricates an hour (documented AT-04 decision).
+- **Missed alerts** are generated on client load, not by a scheduler — the
+  student-time-zone "day passed" check is a documented prototype assumption.
+- **Reminder delivery** is in-app only; channel/timing undecided.
+- **Progress %, overcapacity warnings** remain open design decisions.
+- **No public signup/recovery** — accounts are provisioned by an admin.
+- Service-role key bypasses RLS by design for the demo; per-user RLS policies
+  are a post-demo hardening step.

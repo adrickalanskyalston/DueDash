@@ -1,7 +1,35 @@
 # DueDash API (Express + hosted Supabase)
 
-Prototype 2 grading demo. The browser calls **only** this API — it never
-talks to Supabase directly.
+Level 3. The browser calls **only** this API — it never talks to Supabase
+directly. Runs locally on `127.0.0.1:3001` or on AWS Lambda + API Gateway
+via `serverless.yml` (same Express app — see `src/lambda.js`).
+
+## Authentication (Level 3, instructor-required)
+
+- `POST /api/auth/login` {email, password} → `{access_token, refresh_token,
+  expires_in, student}` — verified by Supabase Auth via the API.
+- `POST /api/auth/refresh` {refresh_token} → new tokens (client auto-retries).
+- `POST /api/auth/logout` (Bearer) → server-side revoke.
+- Every other `/api/*` route requires `Authorization: Bearer <access_token>`
+  → the API resolves the auth user to ONE Student (`students.auth_user_id`,
+  fallback `students.email`) and scopes all queries to it. 401/403 otherwise.
+- Two demo accounts are provisioned via `auth.admin.createUser` (service role)
+  and linked to the seeded students by email/`auth_user_id`. Passwords are
+  shared privately — never committed.
+
+## Deploy to Lambda + API Gateway (one-time)
+
+```bat
+cd api
+npm install -D serverless serverless-http
+aws configure                          :: IAM creds with Lambda+API GW+IAM rights
+set SUPABASE_URL=... & set SUPABASE_SERVICE_ROLE_KEY=... & set SUPABASE_ANON_KEY=...
+npx serverless deploy --stage prod
+```
+
+Output `endpoint: https://<id>.execute-api.<region>.amazonaws.com` is the API
+base URL. Put it in the Amplify branch env var `VITE_API_URL` and redeploy the
+frontend; also set Amplify's SPA rewrite to `/index.html` for nested routes.
 
 ## Local setup (Windows)
 
@@ -18,8 +46,8 @@ Edit `api/.env` and fill in values from your Supabase project
 | `PORT` | API port (default 3001) |
 | `SUPABASE_URL` | Project URL, e.g. `https://<ref>.supabase.co` |
 | `SUPABASE_ANON_KEY` | Kept from the template; used only if no service key |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-side key (preferred for this demo) |
-| `DEMO_STUDENT_ID` | Optional — pin the demo identity; defaults to the earliest-created seeded student |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-side key for data access |
+| `ALLOWED_ORIGINS` | Comma-separated CORS origins (local dev + Amplify URL) |
 
 Never commit `.env` — it is gitignored. Only `.env.example` is tracked.
 
@@ -29,6 +57,10 @@ Run **in order** on a clean Supabase project (SQL Editor → New query → paste
 
 1. `db/01_schema.sql` — 8 tables + checks + `assignment_display` view + ownership trigger
 2. `db/02_seed.sql` — fictional rows (3 students, 4 courses, 5 assignments, …)
+3. `db/03_rls.sql` — RLS + service-role permissions
+4. `db/04_level3.sql` — **additive** Level 3 changes (auth_user_id,
+   due_date_only, commitment_exceptions). Safe on the seeded project;
+   never re-run `01_schema.sql` on it.
 
 Verify with `db/README.md`'s row-count + rejection queries, then:
 
@@ -56,14 +88,12 @@ Open http://localhost:5173 → Dashboard shows real seeded data.
 assignment appears in Assignment List, its Detail page, and stays there after
 a browser reload (proof it round-tripped through Express to Supabase).
 
-## Identity limitation (localhost demo only)
+## Security posture
 
-Authentication is an open decision, so the API scopes every request to ONE
-seeded student chosen **server-side** (`DEMO_STUDENT_ID` or earliest student).
-The browser cannot choose or change who it acts as; a student ID in a request
-body is ignored/not accepted. Express binds to **127.0.0.1 only** and the
-Supabase service role key lives only in server env vars — never in the
-browser bundle. Even so, do not expose this API beyond localhost.
+Express binds to **127.0.0.1** locally; on Lambda it sits behind API Gateway.
+The Supabase service-role key lives only in server env vars — never in the
+browser bundle, repo, or logs. Every data route requires a Bearer token and
+enforces student ownership (including nested references) server-side.
 
 ## Missed-plan alerts (prototype assumption)
 

@@ -37,26 +37,31 @@ export const fmtTime = (v) =>
 // Expand commitments onto a specific YYYY-MM-DD day, including weekly
 // recurrence (recurrence_rule like "FREQ=WEEKLY;BYDAY=TU,TH"). Returns
 // [{ commitment, start, end }] with Date-times projected onto that day.
+// Stored commitment_exceptions (spec p.16) are applied: 'cancelled' removes
+// the occurrence; 'modified' overrides title/times for that date only.
 const BYDAY = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 }
 export function commitmentsOn(commitments, dayStr) {
   const day = new Date(dayStr + 'T12:00:00')
   const dow = day.getDay()
   const out = []
   for (const c of commitments) {
+    const exception = (c.commitment_exceptions ?? []).find((x) => x.exception_date === dayStr)
+    if (exception?.kind === 'cancelled') continue
     const start = new Date(c.starts_at)
     const end = new Date(c.ends_at)
     const byday = /BYDAY=([A-Z,]+)/.exec(c.recurrence_rule ?? '')?.[1]?.split(',')
-    if (byday) {
-      // Weekly recurrence: matches on day-of-week, starting from starts_at.
-      if (!byday.some((b) => BYDAY[b] === dow) || day < new Date(start.toDateString())) continue
-      const s = new Date(day); s.setHours(start.getHours(), start.getMinutes(), 0, 0)
-      const e = new Date(day); e.setHours(end.getHours(), end.getMinutes(), 0, 0)
-      out.push({ ...c, start: s, end: e })
-    } else {
-      const d0 = (v) => `${v.getFullYear()}-${v.getMonth()}-${v.getDate()}`
-      if (d0(start) !== d0(day)) continue
-      out.push({ ...c, start, end })
+    const matches = byday
+      ? byday.some((b) => BYDAY[b] === dow) && day >= new Date(start.toDateString())
+      : ((v) => v.getFullYear() === day.getFullYear() && v.getMonth() === day.getMonth() && v.getDate() === day.getDate())(start)
+    if (!matches) continue
+    const s = new Date(day); s.setHours(start.getHours(), start.getMinutes(), 0, 0)
+    const e = new Date(day); e.setHours(end.getHours(), end.getMinutes(), 0, 0)
+    if (exception?.kind === 'modified') {
+      const ns = new Date(exception.new_starts_at), ne = new Date(exception.new_ends_at)
+      s.setHours(ns.getHours(), ns.getMinutes(), 0, 0)
+      e.setHours(ne.getHours(), ne.getMinutes(), 0, 0)
     }
+    out.push({ ...c, title: exception?.new_title || c.title, start: s, end: e, exception })
   }
   return out.sort((a, b) => a.start - b.start)
 }

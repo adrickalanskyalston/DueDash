@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
-import { apiDelete, apiGet, apiPatch, apiPost } from '../api'
+import { apiDelete, apiGet, apiLogin, apiPatch, apiPost, loadSession, saveSession } from '../api'
 import { todayStr } from './data'
 
 const StoreCtx = createContext(null)
@@ -10,18 +10,18 @@ const EMPTY = {
   commitments: [], weeklyPlans: [], planItems: [], planSuggestions: [], alerts: [],
 }
 
-// Live store — same {data, actions} shape as the mock checkpoint, but every
-// read/write goes through Express to Supabase. Weekly plans arrive nested
-// (plan_items inside each plan) and are flattened for the screens.
+// Live store — all reads/writes go through Express to Supabase with the
+// signed-in student's Bearer token. Server scopes every row to that student.
 export function StoreProvider({ children }) {
+  const [session, setSession] = useState(loadSession)
   const [data, setData] = useState(EMPTY)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
   async function loadAll() {
+    if (!loadSession()?.access_token) { setLoading(false); return }
     try {
-      // Server-side missed-plan scan before fetching alerts (idempotent —
-      // no duplicates on reload).
+      // Server-side missed-plan scan before fetching alerts (idempotent).
       await apiPost('/api/alerts/generate-missed').catch(() => null)
       const [me, courses, assignments, subtasks, plans, commitments, alerts] =
         await Promise.all([
@@ -39,17 +39,21 @@ export function StoreProvider({ children }) {
       }))
       setError(null)
     } catch (e) {
-      setError(`API unavailable: ${e.message}`)
+      if (e.status === 401) { signOutLocal() } else { setError(`API unavailable: ${e.message}`) }
     } finally {
       setLoading(false)
     }
   }
 
-  useEffect(() => { loadAll() }, [])
+  function signOutLocal() {
+    saveSession(null)
+    setSession(null)
+    setData(EMPTY)
+  }
 
-  // Draft plan suggestions are generated client-side from unfinished work
-  // (generation mechanism intentionally simple — see OPEN_QUESTIONS). They
-  // stay drafts until approved, which writes a real plan_item via the API.
+  useEffect(() => { if (session) loadAll(); else setLoading(false) }, [session])
+
+  // Draft plan suggestions — client-side drafts until approved.
   useEffect(() => {
     if (!data.assignments.length || data.planSuggestions.length) return
     const items = [
@@ -62,8 +66,17 @@ export function StoreProvider({ children }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data.assignments.length, data.subtasks.length])
 
-  // Every action: call the API, then reload so screens reflect server truth.
   const actions = useMemo(() => ({
+    async login(email, password) {
+      const res = await apiLogin(email, password)
+      saveSession(res)
+      setSession(res)
+      return res.student
+    },
+    async logout() {
+      await apiPost('/api/auth/logout').catch(() => null)
+      signOutLocal()
+    },
     async addAssignment(fields) {
       const created = await apiPost('/api/assignments', fields)
       await loadAll()
@@ -91,6 +104,10 @@ export function StoreProvider({ children }) {
       await apiDelete(`/api/assignments/${id}?mode=${mode}`)
       await loadAll()
     },
+    async addCourse(fields) {
+      await apiPost('/api/courses', fields)
+      await loadAll()
+    },
     async archiveCourse(id) {
       await apiPost(`/api/courses/${id}/archive`)
       await loadAll()
@@ -99,15 +116,17 @@ export function StoreProvider({ children }) {
       await apiPost('/api/commitments', fields)
       await loadAll()
     },
-    async approveSuggestion(id) {
-      const s = data.planSuggestions.find((x) => x.id === id)
-      const plan = data.weeklyPlans.find((w) => w.plan_state === 'current')
-      if (!plan) throw new Error('no current weekly plan to add to')
-      await apiPost('/api/plan-items', {
-        weekly_plan_id: plan.weekly_plan_id, assignment_id: s.assignment_id,
-        subtask_id: s.subtask_id, planned_date: s.planned_date, planned_minutes: s.planned_minutes,
-      })
-      setData((d) => ({ ...d, planSuggestions: d.planSuggestions.filter((x) => x.id !== id) }))
+    async updateCommitment(id, fields) {
+      await apiPatch(`/api/commitments/${id}`, fields)
+      await loadAll()
+    },
+    async deleteCommitment(id) {
+      await apiDelete(`/api/commitments/${id}`)
+      await loadAll()
+    },
+    // "Edit this occurrence only": cancel or modify one date of a series.
+    async occurrenceException(id, exception) {
+      await apiPost(`/api/commitments/${id}/occurrence`, exception)
       await loadAll()
     },
     async createPlan(week_start) {
@@ -126,6 +145,21 @@ export function StoreProvider({ children }) {
       await apiDelete(`/api/plan-items/${id}`)
       await loadAll()
     },
+    async reschedulePlanItem(id, new_date) {
+      await apiPost(`/api/plan-items/${id}/reschedule`, { new_date })
+      await loadAll()
+    },
+    async approveSuggestion(id) {
+      const s = data.planSuggestions.find((x) => x.id === id)
+      const plan = data.weeklyPlans.find((w) => w.plan_state === 'current')
+      if (!plan) throw new Error('no current weekly plan to add to')
+      await apiPost('/api/plan-items', {
+        weekly_plan_id: plan.weekly_plan_id, assignment_id: s.assignment_id,
+        subtask_id: s.subtask_id, planned_date: s.planned_date, planned_minutes: s.planned_minutes,
+      })
+      setData((d) => ({ ...d, planSuggestions: d.planSuggestions.filter((x) => x.id !== id) }))
+      await loadAll()
+    },
     declineSuggestion(id) {
       setData((d) => ({ ...d, planSuggestions: d.planSuggestions.filter((x) => x.id !== id) }))
     },
@@ -138,10 +172,11 @@ export function StoreProvider({ children }) {
       await loadAll()
     },
     reload: loadAll,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [data])
 
   return (
-    <StoreCtx.Provider value={{ data, loading, error, actions }}>
+    <StoreCtx.Provider value={{ session, data, loading, error, actions }}>
       {error && (
         <div className="api-error">
           {error} — start the API (<code>npm run dev</code> in <code>api/</code>) and make sure

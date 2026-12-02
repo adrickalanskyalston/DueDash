@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useStore } from '../mock/store'
 import { commitmentsOn, fmtDate, fmtDay, fmtTime, todayStr } from '../mock/data'
-import BackToDashboard from '../components/BackToDashboard'
+import Nav from '../components/Nav'
 
 const WEEK_DAYS = 7
 const KIND_LABEL = { class: 'Class', work: 'Work', personal: 'Personal' }
 
 export default function WeeklyPlan() {
   const { data, actions } = useStore()
+  const [view, setView] = useState('list') // 'list' | 'calendar' — same data
   const [newWeek, setNewWeek] = useState('')
   const [add, setAdd] = useState({ target: '', planned_date: todayStr(), planned_minutes: 30 })
   const [editing, setEditing] = useState(null) // {id, planned_date, planned_minutes}
@@ -59,7 +60,7 @@ export default function WeeklyPlan() {
 
   return (
     <main>
-      <BackToDashboard />
+      <Nav />
       <h1>Weekly Plan</h1>
       <p className="muted">
         Week of {current ? fmtDay(current.week_start) : '—'} — deadlines, estimates, and your
@@ -83,8 +84,38 @@ export default function WeeklyPlan() {
 
       {current && (
         <div className="card">
-          <h3>Current plan — {totalPlanned} min planned</h3>
-          {days.map((day) => {
+          <h3>
+            Current plan — {totalPlanned} min planned{' '}
+            <span className="muted">
+              (<button className="small" onClick={() => setView('list')} disabled={view === 'list'}>List</button>{' '}
+               <button className="small" onClick={() => setView('calendar')} disabled={view === 'calendar'}>Calendar</button>)
+            </span>
+          </h3>
+          {view === 'calendar' && (
+            <div className="calendar-grid">
+              {days.map((day) => {
+                const busy = commitmentsOn(data.commitments, day)
+                const items = itemsOn(current.weekly_plan_id, day)
+                return (
+                  <div className="cal-day" key={day}>
+                    <strong>{fmtDay(day)}</strong>
+                    {busy.map((c) => (
+                      <div className="cal-busy" key={`b-${c.commitment_id}`}
+                        title={`${KIND_LABEL[c.kind]} · ${c.title}`}>
+                        {fmtTime(c.start)} {c.title}
+                      </div>
+                    ))}
+                    {items.map((p) => (
+                      <div className="cal-work" key={p.plan_item_id} title={`${p.planned_minutes} min`}>
+                        {workTitle(p)}
+                      </div>
+                    ))}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+          {view === 'list' && days.map((day) => {
             const busy = commitmentsOn(data.commitments, day)
             const items = itemsOn(current.weekly_plan_id, day)
             return (
@@ -131,9 +162,11 @@ export default function WeeklyPlan() {
               </div>
             )
           })}
-          <div className="nav-links">
-            <Link to="/plan/checklist">Open Daily Checklist →</Link>
-          </div>
+          {view === 'list' && (
+            <div className="nav-links">
+              <Link to="/plan/checklist">Open Daily Checklist →</Link>
+            </div>
+          )}
         </div>
       )}
 

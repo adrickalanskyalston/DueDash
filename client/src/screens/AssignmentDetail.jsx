@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useStore } from '../mock/store'
 import { displayState, fmtDateTime } from '../mock/data'
-import BackToDashboard from '../components/BackToDashboard'
+import Nav from '../components/Nav'
 import StatusBadge from '../components/StatusBadge'
 
 export default function AssignmentDetail() {
@@ -13,7 +13,7 @@ export default function AssignmentDetail() {
   const [linkMode, setLinkMode] = useState('remove')
 
   const a = data.assignments.find((x) => x.assignment_id === id)
-  if (!a) return <main><BackToDashboard /><p>Assignment not found.</p></main>
+  if (!a) return <main><Nav /><p>Assignment not found.</p></main>
 
   const course = data.courses.find((c) => c.course_id === a.course_id)
   const subs = data.subtasks
@@ -25,7 +25,7 @@ export default function AssignmentDetail() {
 
   return (
     <main>
-      <BackToDashboard />
+      <Nav />
       <h1>Assignment Detail</h1>
 
       <div className="card">

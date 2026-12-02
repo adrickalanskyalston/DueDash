@@ -6,15 +6,24 @@ info:
     Express API for the DueDash Prototype 2 grading demo. The browser calls
     ONLY this API; it never talks to Supabase directly.
 
-    **Identity (localhost demo only):** authentication is an open design
-    decision, so requests are scoped server-side to ONE seeded student —
-    `DEMO_STUDENT_ID` env override, else the earliest-created student.
-    A browser-supplied student ID is never trusted. Anyone who can reach
-    this API acts as that student — acceptable for local grading only.
+    **Authentication (Level 3, instructor-required):** every `/api/*` route
+    except `/health`, `/api/db/health`, and `/api/auth/*` requires a Supabase
+    Auth Bearer token from `POST /api/auth/login`. The token's auth user maps
+    to exactly ONE Student (`students.auth_user_id`, fallback `email`); all
+    reads/writes are scoped to that student — a browser-supplied student_id
+    is never trusted.
 servers:
   - url: http://localhost:3001
+    description: Local dev (bound to 127.0.0.1)
+  - url: https://{apiId}.execute-api.us-east-1.amazonaws.com
+    description: Deployed AWS API Gateway + Lambda
+    variables:
+      apiId: { default: "<api-id>" }
+security:
+  - bearerAuth: []
 tags:
   - name: system
+  - name: auth
   - name: courses
   - name: assignments
   - name: subtasks
@@ -50,6 +59,69 @@ paths:
               example: { status: schema_missing_or_unreachable, detail: "Could not find the table 'public.students'" }
         '503':
           $ref: '#/components/responses/NotConfigured'
+  /api/auth/login:
+    post:
+      tags: [auth]
+      summary: Email/password sign-in (Supabase Auth through the API)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: { email: "jordan.lee@example.edu", password: "<demo-password>" }
+      responses:
+        '200':
+          description: Session tokens + the linked student record.
+          content:
+            application/json:
+              example:
+                access_token: "<jwt>"
+                refresh_token: "<jwt>"
+                expires_in: 3600
+                student: { student_id: "…", display_name: "Jordan Lee", email: "jordan.lee@example.edu", time_zone: "America/Chicago" }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: Invalid credentials.
+          content:
+            application/json:
+              example: { error: "invalid email or password" }
+        '403':
+          description: Account exists but no student record is linked.
+          content:
+            application/json:
+              example: { error: "account has no linked student record" }
+  /api/auth/refresh:
+    post:
+      tags: [auth]
+      summary: Exchange a refresh token for a new access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: { refresh_token: "<jwt>" }
+      responses:
+        '200':
+          description: New session tokens.
+          content:
+            application/json:
+              example: { access_token: "<jwt>", refresh_token: "<jwt>", expires_in: 3600 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: Refresh failed — sign in again.
+          content:
+            application/json:
+              example: { error: "session refresh failed" }
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: Sign out — revokes the session server-side
+      responses:
+        '200':
+          description: Always succeeds (idempotent).
+          content:
+            application/json:
+              example: { signed_out: true }
   /api/me:
     get:
       tags: [system]
@@ -83,6 +155,32 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/Course' } }
+        '502': { $ref: '#/components/responses/Upstream' }
+        '503': { $ref: '#/components/responses/NotConfigured' }
+    post:
+      tags: [courses]
+      summary: Create a course (AT-02 — Add Course control)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example:
+              course_name: "Operations Management"
+              course_number: "BUS 310"
+              semester: "Spring 2027"
+              instructor_name: "Dr. Reyes"
+      responses:
+        '201':
+          description: Created course (student_id is server-assigned).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Course' }
+        '400':
+          description: Missing course_name.
+          content:
+            application/json:
+              example: { error: "course_name is required" }
+        '401': { $ref: '#/components/responses/Unauthorized' }
         '502': { $ref: '#/components/responses/Upstream' }
         '503': { $ref: '#/components/responses/NotConfigured' }
   /api/courses/{id}/archive:
@@ -375,6 +473,29 @@ paths:
         '502': { $ref: '#/components/responses/Upstream' }
         '503': { $ref: '#/components/responses/NotConfigured' }
 
+  /api/plan-items/{id}/reschedule:
+    post:
+      tags: [plans]
+      summary: |
+        Reschedule a missed planned item (AT-06/US-18): updates planned_date
+        and marks its missed_plan alert read — audit history preserved.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: { new_date: "2026-12-05" }
+      responses:
+        '200':
+          description: Updated plan item.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PlanItem' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502': { $ref: '#/components/responses/Upstream' }
+
   /api/commitments:
     get:
       tags: [commitments]
@@ -427,6 +548,78 @@ paths:
               schema: { type: array, items: { $ref: '#/components/schemas/Alert' } }
         '502': { $ref: '#/components/responses/Upstream' }
         '503': { $ref: '#/components/responses/NotConfigured' }
+  /api/commitments/{id}:
+    patch:
+      tags: [commitments]
+      summary: Edit a commitment (whole series)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: { title: "Bookstore shift (closing)", recurrence_rule: "FREQ=WEEKLY;BYDAY=TU,TH" }
+      responses:
+        '200': { description: Updated commitment., content: { application/json: { schema: { $ref: '#/components/schemas/Commitment' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502': { $ref: '#/components/responses/Upstream' }
+    delete:
+      tags: [commitments]
+      summary: Delete a commitment
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Deletion summary., content: { application/json: { example: { deleted: "…id…" } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502': { $ref: '#/components/responses/Upstream' }
+  /api/commitments/{id}/occurrence:
+    post:
+      tags: [commitments]
+      summary: |
+        "Edit this occurrence only" (spec p.16): record an exception for ONE
+        date of a recurring commitment — `cancelled` removes it, `modified`
+        overrides title/times. Other occurrences are unchanged.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            examples:
+              cancel:
+                value: { exception_date: "2026-12-04", kind: "cancelled" }
+              modify:
+                value:
+                  exception_date: "2026-12-04"
+                  kind: "modified"
+                  new_title: "Early shift"
+                  new_starts_at: "2026-12-04T14:00:00-06:00"
+                  new_ends_at: "2026-12-04T18:00:00-06:00"
+      responses:
+        '201':
+          description: Recorded exception (upserts by commitment+date).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CommitmentException' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502': { $ref: '#/components/responses/Upstream' }
+    delete:
+      tags: [commitments]
+      summary: Remove an occurrence exception (restore that date)
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            example: { exception_date: "2026-12-04" }
+      responses:
+        '200': { description: Restored., content: { application/json: { example: { restored: "2026-12-04" } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '502': { $ref: '#/components/responses/Upstream' }
   /api/alerts/generate-missed:
     post:
       tags: [alerts]
@@ -468,6 +661,12 @@ paths:
         '503': { $ref: '#/components/responses/NotConfigured' }
 
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Supabase Auth access token from POST /api/auth/login.
   parameters:
     Id:
       name: id
@@ -475,6 +674,11 @@ components:
       required: true
       schema: { type: string, format: uuid }
   responses:
+    Unauthorized:
+      description: Missing/invalid/expired Bearer token.
+      content:
+        application/json:
+          example: { error: "invalid or expired session" }
     BadRequest:
       description: Validation failed.
       content:
@@ -532,6 +736,12 @@ components:
         progress_state: { type: string, enum: [not_started, in_progress, completed] }
         completed_at: { type: string, format: date-time, nullable: true }
         deleted_at: { type: string, format: date-time, nullable: true }
+        due_date_only:
+          type: boolean
+          description: |
+            AT-04 — true when the student entered only a date; due_at then
+            holds 23:59:59 in the student's time zone and the UI shows the
+            date without a fabricated clock time.
     AssignmentView:
       allOf:
         - $ref: '#/components/schemas/Assignment'
@@ -554,14 +764,18 @@ components:
       properties:
         title: { type: string, minLength: 1 }
         course_id: { type: string, format: uuid }
-        due_at: { type: string, format: date-time }
+        due_at:
+          type: string
+          description: date-time, or YYYY-MM-DD when due_date_only is true
+        due_date_only: { type: boolean, default: false }
         estimated_minutes: { type: number, minimum: 0 }
         estimate_note: { type: string, nullable: true }
     AssignmentPatch:
       type: object
       properties:
         title: { type: string }
-        due_at: { type: string, format: date-time }
+        due_at: { type: string, description: date-time or YYYY-MM-DD }
+        due_date_only: { type: boolean }
         estimated_minutes: { type: number, minimum: 0 }
         estimate_note: { type: string, nullable: true }
         progress_state: { type: string, enum: [not_started, in_progress, completed] }
@@ -629,6 +843,19 @@ components:
         starts_at: { type: string, format: date-time }
         ends_at: { type: string, format: date-time }
         recurrence_rule: { type: string, nullable: true }
+        commitment_exceptions:
+          type: array
+          items: { $ref: '#/components/schemas/CommitmentException' }
+    CommitmentException:
+      type: object
+      properties:
+        exception_id: { type: string, format: uuid }
+        commitment_id: { type: string, format: uuid }
+        exception_date: { type: string, format: date }
+        kind: { type: string, enum: [cancelled, modified] }
+        new_title: { type: string, nullable: true }
+        new_starts_at: { type: string, format: date-time, nullable: true }
+        new_ends_at: { type: string, format: date-time, nullable: true }
     CommitmentInput:
       type: object
       required: [kind, title, starts_at, ends_at]

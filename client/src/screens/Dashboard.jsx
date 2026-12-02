@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { useStore } from '../mock/store'
 import { displayState, fmtDate, todayStr, wasOverdue } from '../mock/data'
 import StatusBadge from '../components/StatusBadge'
+import Nav from '../components/Nav'
 
 export default function Dashboard() {
   const { data, actions } = useStore()
@@ -28,18 +29,29 @@ export default function Dashboard() {
     .filter((p) => p.weekly_plan_id === currentPlan?.weekly_plan_id && p.planned_date === today)
     .sort((a, b) => a.sort_order - b.sort_order)
 
+  // Important reminders on Dashboard (AT-07): unread missed-plan + overdue alerts.
+  const important = data.alerts.filter(
+    (a) => a.alert_state === 'unread' && (a.alert_type === 'missed_plan' || a.alert_type === 'overdue'),
+  )
+  const alertTitle = (a) => data.assignments.find((x) => x.assignment_id === a.assignment_id)?.title ?? '(removed)'
+
   return (
     <main>
+      <Nav />
       <h1>Dashboard</h1>
       <p className="muted">Welcome back, {data.student?.display_name ?? 'student'}. Catch up first — everything starts here.</p>
 
-      <nav className="nav-links">
-        <Link to="/assignments">Assignment List</Link>
-        <Link to="/courses">Courses</Link>
-        <Link to="/plan">Weekly Plan</Link>
-        <Link to="/commitments">Commitments</Link>
-        <Link to="/reminders">Reminders</Link>
-      </nav>
+      {important.length > 0 && (
+        <div className="card" style={{ borderColor: '#d33' }}>
+          <h3>Important reminders</h3>
+          {important.map((a) => (
+            <div className="row" key={a.alert_id}>
+              <span className="badge overdue">{a.alert_type === 'missed_plan' ? 'missed' : 'overdue'}</span>
+              <span className="grow"><Link to="/reminders">{alertTitle(a)}</Link></span>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="card">
         <h3>Catch-up progress</h3>

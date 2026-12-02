@@ -1,0 +1,41 @@
+service: duedash-api
+
+frameworkVersion: '3'
+
+provider:
+  name: aws
+  runtime: nodejs20.x
+  region: ${env:AWS_REGION, 'us-east-1'}
+  httpApi:
+    cors:
+      allowedOrigins:
+        - http://localhost:5173
+        - ${env:AMPLIFY_ORIGIN, 'https://duedash.amplify.app'}
+      allowedHeaders: [Content-Type, Authorization]
+      allowedMethods: [GET, POST, PATCH, DELETE, OPTIONS]
+  environment:
+    SUPABASE_URL: ${env:SUPABASE_URL}
+    SUPABASE_SERVICE_ROLE_KEY: ${env:SUPABASE_SERVICE_ROLE_KEY}
+    SUPABASE_ANON_KEY: ${env:SUPABASE_ANON_KEY}
+    ALLOWED_ORIGINS: http://localhost:5173,${env:AMPLIFY_ORIGIN, 'https://duedash.amplify.app'}
+
+functions:
+  api:
+    handler: src/lambda.handler
+    events:
+      - httpApi:
+          path: /{proxy+}
+          method: ANY
+      - httpApi:
+          path: /
+          method: ANY
+
+plugins: []
+
+# Deploy (one time):
+#   npm install -D serverless serverless-http
+#   set AWS creds: aws configure   (or AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY)
+#   export SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... SUPABASE_ANON_KEY=...
+#   npx serverless deploy --stage prod
+# Output "endpoint: https://<id>.execute-api.<region>.amazonaws.com" is the API
+# base URL to put in the Amplify branch env var VITE_API_URL.

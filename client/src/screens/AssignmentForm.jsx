@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useStore } from '../mock/store'
-import BackToDashboard from '../components/BackToDashboard'
+import Nav from '../components/Nav'
 
 const toLocal = (iso) => {
   const d = new Date(iso)
@@ -10,6 +10,8 @@ const toLocal = (iso) => {
 }
 
 // One shared form for both Add and Edit modes (site map: "Add/Edit Assignment").
+// AT-04: title and due DATE are required; the exact due time is optional —
+// omitting it stores a documented end-of-day date-only due (due_date_only).
 export default function AssignmentForm() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -22,11 +24,12 @@ export default function AssignmentForm() {
     existing
       ? {
           title: existing.title, course_id: existing.course_id,
-          due_at: toLocal(existing.due_at),
+          due_date: (existing.due_at ?? '').slice(0, 10),
+          due_time: existing.due_date_only ? '' : toLocal(existing.due_at).slice(11),
           estimated_minutes: String(existing.estimated_minutes),
           estimate_note: existing.estimate_note ?? '',
         }
-      : { title: '', course_id: '', due_at: '', estimated_minutes: '', estimate_note: '' }
+      : { title: '', course_id: '', due_date: '', due_time: '', estimated_minutes: '', estimate_note: '' }
   )
   const [errors, setErrors] = useState({})
 
@@ -36,16 +39,19 @@ export default function AssignmentForm() {
     const minutes = Number(form.estimated_minutes)
     if (!form.title.trim()) errs.title = 'Title is required.'
     if (!form.course_id) errs.course_id = 'Pick a course — assignments must belong to one (BR-01).'
-    if (!form.due_at) errs.due_at = 'Due date is required.'
+    if (!form.due_date) errs.due_date = 'Due date is required.'
     if (form.estimated_minutes === '' || Number.isNaN(minutes) || minutes < 0)
       errs.estimated_minutes = 'Estimated time must be a number ≥ 0.'
     setErrors(errs)
     if (Object.keys(errs).length) return
 
+    const dateOnly = !form.due_time
     const fields = {
       title: form.title.trim(),
       course_id: form.course_id,
-      due_at: new Date(form.due_at).toISOString(),
+      due_date_only: dateOnly,
+      // date-only → YYYY-MM-DD; API stores 23:59:59 in the student's tz.
+      due_at: dateOnly ? form.due_date : new Date(`${form.due_date}T${form.due_time}`).toISOString(),
       estimated_minutes: minutes,
       estimate_note: form.estimate_note.trim() || null,
     }
@@ -57,14 +63,14 @@ export default function AssignmentForm() {
         const newId = await actions.addAssignment(fields)
         navigate(`/assignments/${newId}`)
       }
-    } catch (e) {
-      setErrors({ form: `Save failed: ${e.message}` })
+    } catch (e2) {
+      setErrors({ form: `Save failed: ${e2.message}` })
     }
   }
 
   return (
     <main>
-      <BackToDashboard />
+      <Nav />
       <h1>Add/Edit Assignment</h1>
       <p className="muted">{mode === 'edit' ? 'Editing' : 'Adding'} — same shared form for both modes.</p>
 
@@ -84,8 +90,11 @@ export default function AssignmentForm() {
             {errors.course_id && <div className="error">{errors.course_id}</div>}
           </label>
           <label><span>Due date *</span>
-            <input type="datetime-local" value={form.due_at} onChange={(e) => setForm({ ...form, due_at: e.target.value })} />
-            {errors.due_at && <div className="error">{errors.due_at}</div>}
+            <input type="date" value={form.due_date} onChange={(e) => setForm({ ...form, due_date: e.target.value })} />
+            {errors.due_date && <div className="error">{errors.due_date}</div>}
+          </label>
+          <label><span>Exact due time <span className="muted">(optional — blank means end of day)</span></span>
+            <input type="time" value={form.due_time} onChange={(e) => setForm({ ...form, due_time: e.target.value })} />
           </label>
           <label><span>Estimated time (minutes) *</span>
             <input type="number" min="0" value={form.estimated_minutes} onChange={(e) => setForm({ ...form, estimated_minutes: e.target.value })} />

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useStore } from '../mock/store'
 import { displayState, fmtDate } from '../mock/data'
-import BackToDashboard from '../components/BackToDashboard'
+import Nav from '../components/Nav'
 import StatusBadge from '../components/StatusBadge'
 
 export default function AssignmentList() {
@@ -24,7 +24,7 @@ export default function AssignmentList() {
 
   return (
     <main>
-      <BackToDashboard />
+      <Nav />
       <h1>Assignment List</h1>
       <p className="muted">Grouped by course; overdue work surfaces first.</p>
 

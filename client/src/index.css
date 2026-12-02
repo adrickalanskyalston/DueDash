@@ -75,3 +75,26 @@ label span { display: block; margin-bottom: 0.2rem; color: #444; }
   background: #eef2ff; color: #3949ab; border: 1px solid #c7d0f5;
   border-radius: 6px; padding: 1px 8px; font-size: 12px; white-space: nowrap;
 }
+
+/* Persistent nav (Level 3) */
+.nav-links a { margin-right: 0.5rem; }
+.nav-links a.active { font-weight: 700; text-decoration: underline; }
+
+/* Weekly calendar view (AT-05) — same data, different rendering */
+.calendar-grid {
+  display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 0.5rem;
+}
+.cal-day {
+  border: 1px solid #ddd; border-radius: 8px; padding: 6px; min-height: 90px;
+  font-size: 12px; overflow: hidden;
+}
+.cal-busy {
+  background: #eef2ff; border-left: 3px solid #3949ab; border-radius: 4px;
+  padding: 2px 4px; margin-top: 4px; color: #3949ab; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
+.cal-work {
+  background: #e6f4ea; border-left: 3px solid #2d6a34; border-radius: 4px;
+  padding: 2px 4px; margin-top: 4px; color: #2d6a34; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis;
+}
